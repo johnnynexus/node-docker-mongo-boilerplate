@@ -1,0 +1,55 @@
+services:
+  mongo:
+    container_name: my-app-db
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME:?set in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set in .env}
+      MONGO_INITDB_DATABASE: ${MONGO_DB_NAME:?set in .env}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - my-app-network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mongosh --quiet -u $$MONGO_INITDB_ROOT_USERNAME -p $$MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin --eval "db.adminCommand('ping').ok" | grep -q 1
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  api:
+    container_name: api
+    build: ./api
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    environment:
+      NODE_ENV: production
+      MONGO_URL: mongo:27017
+    ports:
+      - "${PORT:-3000}:3000"
+    networks:
+      - my-app-network
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -qO- http://localhost:3000/api/v1/healthz | grep -q '"status":"ok"'
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  my-app-network:
+    driver: bridge
+
+volumes:
+  mongo-data:
